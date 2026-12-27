@@ -65,13 +65,23 @@ const ic=k=>P[k]?`<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d=
 const fmt=d=>new Date(d+'T12:00').toLocaleDateString(['id-ID','en-GB','ar'][L],{day:'numeric',month:'long',year:'numeric'});
 const $=s=>document.querySelector(s),t=k=>T[k][L],esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),uid=()=>Math.random().toString(36).slice(2,10);
 let L=0,role=null,cur=null,mode='s',fm='',fs='',db={tpin:'1234',students:[],sessions:[]};
-try{db=JSON.parse(localStorage.maktaba)||db}catch(e){}
-try{L=+localStorage.mkLang||0;const r=JSON.parse(sessionStorage.mk);role=r.role;cur=r.cur}catch(e){}
+const API='https://script.google.com/macros/s/AKfycbwye23c0jG_JKdsVPCy-0Reufgl03eW-byu36TA5UvJrqOAXPQgmYdmrt_TxdrfRdorsA/exec'; // tempel link Web App Apps Script di antara tanda kutip
+if(!API)try{db=JSON.parse(localStorage.maktaba)||db}catch(e){}
+let auth=null,synced={},queue=Promise.resolve();
+const MSG={bad:['Nama atau PIN salah.','Wrong name or PIN.','الاسم أو الرمز غير صحيح.'],lock:['Terlalu banyak percobaan. Tunggu 10 menit.','Too many attempts. Wait 10 minutes.','محاولات كثيرة. انتظر ١٠ دقائق.'],setup:['PIN di Apps Script belum diganti.','Change the PIN in Apps Script.','غيّر الرمز في السكربت.'],net:['Gagal terhubung. Coba lagi.','Connection failed. Try again.','تعذر الاتصال. حاول مجددًا.'],wait:['Memuat...','Loading...','جارٍ التحميل...'],ok:['Tersimpan online','Saved online','تم الحفظ']};
+const call=async q=>{const res=await(await fetch(API,{method:'POST',body:JSON.stringify(q)})).json();if(res.error)throw res.error;return res};
+const snap=()=>Object.fromEntries(['students','sessions'].flatMap(k=>db[k].map(v=>[k+':'+v.id,JSON.stringify(v)])));
+async function load(a){say(MSG.wait[L]);try{const d=await call(a);auth=a;db={tpin:a.role=='t'?a.pin:'',students:d.students,sessions:d.sessions};synced=snap();role=a.role;cur=d.id;keep();render()}catch(e){say((MSG[e]||MSG.net)[L])}}
+function push(){const now=snap(),ops=[];for(const k of new Set([...Object.keys(synced),...Object.keys(now)]))if(synced[k]!==now[k]){const[type,id]=k.split(':');ops.push({type,id,v:now[k]?JSON.parse(now[k]):null})}
+const newPin=db.tpin!==auth.pin?db.tpin:'';if(!ops.length&&!newPin)return true;const q={...auth,a:'sync',ops,newPin};synced=now;if(newPin)auth={...auth,pin:newPin};say(MSG.wait[L]);
+queue=queue.then(()=>call(q)).then(()=>{keep();say(MSG.ok[L])},async e=>{say((MSG[e]||MSG.net)[L]);if(newPin)auth={...auth,pin:q.pin};await load(auth)});return true}
+window.onbeforeunload=null;
+try{L=+localStorage.mkLang||0;const r=JSON.parse(sessionStorage.mk);if(!API){role=r.role;cur=r.cur}else auth=r.auth}catch(e){}
 function say(m){const d=document.createElement('div');d.className='toast';d.setAttribute('role','status');d.textContent=m;(document.querySelector('dialog[open]')||document.body).append(d);setTimeout(()=>d.remove(),3000)}
 function ask(done){const d=$('#dlg');d.innerHTML=`<h3>${t('sure')}</h3><div class="row"><button type="button" id="yes" class="pri">${t('del')}</button><button type="button" id="no">${t('cancel')}</button></div>`;$('#yes').onclick=()=>{d.close();done();save();render()};$('#no').onclick=()=>d.close();d.showModal()}
 function showLink(u){const d=$('#dlg');d.innerHTML=`<h3>${t('link')}</h3><input id="lk" readonly dir="ltr" value="${esc(u)}"><div class="row"><button type="button" id="cp" class="pri">${t('link')}</button><button type="button" id="no">✕</button></div>`;d.showModal();$('#lk').select();$('#no').onclick=()=>d.close();$('#cp').onclick=()=>{const i=$('#lk');i.select();let ok=false;try{ok=document.execCommand('copy')}catch(e){}if(ok)say(t('copied'));else navigator.clipboard?.writeText(u).then(()=>say(t('copied')),()=>{})}}
-const save=()=>{try{localStorage.maktaba=JSON.stringify(db);return true}catch(e){say(t('full'));return false}};
-const keep=()=>{try{sessionStorage.mk=JSON.stringify({role,cur})}catch(e){}};
+const save=()=>{if(API)return push();try{localStorage.maktaba=JSON.stringify(db);return true}catch(e){say(t('full'));return false}};
+const keep=()=>{try{sessionStorage.mk=JSON.stringify({role,cur,auth})}catch(e){}};
 const linkId=()=>new URLSearchParams(location.hash.slice(1)).get('s');
 const day=d=>new Date(d+'T12:00').toLocaleDateString(['id-ID','en-GB','ar'][L],{weekday:'long'});
 const safe=u=>/^https?:\/\//i.test(u||'')?esc(u):'';
@@ -110,23 +120,24 @@ const o={sid:cur};['no','d','t','st','why','cap','note','url','quiz'].forEach(k=
 const old=JSON.stringify(db.sessions);x?Object.assign(x,o):db.sessions.push({id:uid(),...o});if(!save()){db.sessions=JSON.parse(old);return false}});
 const f=$('#dlg form').elements,sync=()=>{const i=f.st.value=='I';$('#wl').hidden=!i;f.why.required=i},pv=()=>{$('#pv').hidden=$('#rm').hidden=!img;if(img)$('#pv').src=img};
 sync();pv();f.st.onchange=sync;f.d.onchange=()=>$('#dn').textContent=f.d.value?day(f.d.value):'';$('#rm').onclick=()=>{img='';f.file.value='';pv()};
-f.file.onchange=()=>{const file=f.file.files[0];if(!file)return;const i=new Image();i.onload=()=>{const k=Math.min(1,1000/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*k;c.height=i.height*k;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(i,0,0,c.width,c.height);img=c.toDataURL('image/jpeg',.7);pv();URL.revokeObjectURL(i.src)};i.src=URL.createObjectURL(file)}}
+f.file.onchange=()=>{const file=f.file.files[0];if(!file)return;const i=new Image();i.onload=()=>{const k=Math.min(1,800/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*k;c.height=i.height*k;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(i,0,0,c.width,c.height);img=c.toDataURL('image/jpeg',.6);pv();URL.revokeObjectURL(i.src)};i.src=URL.createObjectURL(file)}}
 document.addEventListener('submit',e=>{if(e.target.id!='login')return;e.preventDefault();const f=e.target.elements,p=f.p.value.trim();
+if(API)return load({role:mode,name:mode=='s'?f.n.value.trim():'',pin:p,sid:mode=='s'?linkId():null});
 if(mode=='t'&&p==db.tpin){role='t';cur=null}else{const n=mode=='s'&&f.n.value.trim().toLowerCase(),s=mode=='s'&&db.students.find(x=>x.name.toLowerCase()==n&&x.pin==p&&(!linkId()||x.id==linkId()));if(!s)return say(t('bad'));role='s';cur=s.id}keep();render()});
 document.addEventListener('click',e=>{if(e.target.matches('article .thumb')){$('#big').src=e.target.src;return $('#zoom').showModal()}
 const b=e.target.closest('[data-a]');if(!b)return;e.preventDefault();const a=b.dataset.a,id=b.closest('[data-id]')?.dataset.id,s=db.students.find(x=>x.id==id),m=db.sessions.find(x=>x.id==id);
-if(a=='f')fs=b.dataset.k;if(a=='ms'||a=='mt')mode=a[1];if(a=='logout'){role=cur=null;fm=fs=fn=''}
+if(a=='f')fs=b.dataset.k;if(a=='ms'||a=='mt')mode=a[1];if(a=='logout'){role=cur=auth=null;if(API){db={tpin:'',students:[],sessions:[]};synced={}}fm=fs=fn=''}
 if(role=='t'){if(a=='home')cur=null;if(a=='open')cur=id;if(a=='up'){cur=id;keep();render();return sessionForm()}if(a=='stu')return studentForm(s);if(a=='ses')return sessionForm(m);
 if(a=='dels')return ask(()=>{db.students=db.students.filter(x=>x.id!=id);db.sessions=db.sessions.filter(x=>x.sid!=id)});
 if(a=='delm')return ask(()=>{db.sessions=db.sessions.filter(x=>x.id!=id)});
 if(a=='link')return showLink(location.href.split('#')[0]+'#s='+id);
-if(a=='tpin')return modal(field('p','pin','','password','required minlength="4"'),f=>{db.tpin=f.p.value.trim();save()});
+if(a=='tpin')return modal(field('p','pin','','password','required minlength="6"'),f=>{db.tpin=f.p.value.trim();save()});
 if(a=='exp'){const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([JSON.stringify(db)],{type:'application/json'}));l.download='cadangan-maktaba.json';l.click();return}}
 keep();render()});
 document.addEventListener('change',e=>{const el=e.target;if(el.id=='lang'){L=+el.value;try{localStorage.mkLang=L}catch(x){}render()}
 if(el.id=='fm'){fm=el.value;render()}if(el.id=='fn'){fn=el.value;render()}
 if(el.id=='fd'){fm=el.value;render()}
 if(el.id=='imp'&&role=='t')el.files[0]?.text().then(x=>{const d=JSON.parse(x);if(!Array.isArray(d.students)||!Array.isArray(d.sessions))throw 0;
-const ok=v=>/^[a-z0-9]*$/.test(v);if(!d.students.every(s=>ok(s.id))||!d.sessions.every(s=>ok(s.id)&&['H','I','A'].includes(s.st)&&(!s.img||/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(s.img))))throw 0;db=d;save();render()}).catch(()=>say('File ✕'))});
-window.onhashchange=render;render();
+const ok=v=>/^[a-z0-9]*$/.test(v);if(!d.students.every(s=>ok(s.id))||!d.sessions.every(s=>ok(s.id)&&['H','I','A'].includes(s.st)&&(!s.img||/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(s.img))))throw 0;if(API)d.tpin=auth.pin;db=d;save();render()}).catch(()=>say('File ✕'))});
+window.onhashchange=render;render();if(API&&auth)load(auth);
 </script></body></html>
